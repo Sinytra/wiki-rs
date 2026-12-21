@@ -342,7 +342,8 @@ pub fn resolve_links(
         locale: locale.as_deref(),
         lang,
     };
-    to_js(&view.resolve_links(&parse_links(&links), modid.as_deref(), &data))
+    let modid = modid.as_deref();
+    to_js(&view.resolve_links(&parse_links(&links, modid), modid, &data))
 }
 
 #[wasm_bindgen(js_name = itemNames, unchecked_return_type = "(string | null)[]")]

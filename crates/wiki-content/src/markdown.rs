@@ -9,6 +9,8 @@ use wiki_domain::pages::metadata::{
 };
 use wiki_domain::util::{string_or_seq, string_or_seq_opt};
 
+use crate::shorthand::expand_link_shorthands;
+
 #[derive(Default, Debug, Clone, Deserialize, Validate)]
 #[garde(allow_unvalidated)]
 struct RawFrontmatter {
@@ -204,6 +206,14 @@ fn visit(node: &Node, urls: &mut Vec<String>) {
 }
 
 pub fn parse_mdast(text: &str) -> Result<Node, FrontmatterError> {
+    let tree = parse_source(text)?;
+    match expand_link_shorthands(text, &tree) {
+        Some(expanded) => parse_source(&expanded),
+        None => Ok(tree),
+    }
+}
+
+fn parse_source(text: &str) -> Result<Node, FrontmatterError> {
     markdown::to_mdast(text, &parse_options())
         .map_err(|e| FrontmatterError::Markdown(e.to_string()))
 }

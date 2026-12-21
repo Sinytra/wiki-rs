@@ -112,6 +112,7 @@ pub type DynProject = Arc<dyn Project>;
 #[async_trait]
 pub trait Project: Send + Sync {
     fn id(&self) -> &str;
+    fn modid(&self) -> Option<&str>;
 
     fn locale(&self) -> &str;
     fn locales(&self) -> BTreeSet<String>;

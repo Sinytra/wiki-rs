@@ -105,6 +105,10 @@ impl Project for CachedProject {
         self.inner.id()
     }
 
+    fn modid(&self) -> Option<&str> {
+        self.inner.modid()
+    }
+
     fn locale(&self) -> &str {
         self.inner.locale()
     }

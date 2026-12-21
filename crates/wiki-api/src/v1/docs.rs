@@ -116,10 +116,11 @@ pub async fn tree(ResolvedProject(resolved): ResolvedProject) -> ApiResult<Json<
 #[tracing::instrument(name = "Getting asset", skip_all, fields(params = ?params))]
 pub async fn asset(
     ResolvedProject(resolved): ResolvedProject,
-    Path((_project_id, location)): Path<(String, ResourceLocation)>,
+    Path((_project_id, location)): Path<(String, String)>,
     Query(params): Query<AssetParams>,
     range: Option<TypedHeader<Range>>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let location = parse_asset_location(&location, resolved.modid())?;
     let asset = resolved.asset(&location);
     asset_response(asset, params, range, resolved.id()).await
 }
@@ -127,12 +128,18 @@ pub async fn asset(
 #[tracing::instrument(name = "Getting item asset", skip_all, fields(params = ?params))]
 pub async fn item_asset(
     ResolvedProject(resolved): ResolvedProject,
-    Path((_project_id, item_id)): Path<(String, ResourceLocation)>,
+    Path((_project_id, item_id)): Path<(String, String)>,
     Query(params): Query<AssetParams>,
     range: Option<TypedHeader<Range>>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let item_id = parse_asset_location(&item_id, resolved.modid())?;
     let asset = resolved.item_asset(&item_id);
     asset_response(asset, params, range, resolved.id()).await
+}
+
+fn parse_asset_location(raw: &str, modid: Option<&str>) -> ApiResult<ResourceLocation> {
+    ResourceLocation::parse_in_project(raw, modid)
+        .ok_or_else(|| ApiError::BadRequest("invalid_location".into()))
 }
 
 async fn asset_response(

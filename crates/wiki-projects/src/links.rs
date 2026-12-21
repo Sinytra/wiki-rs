@@ -16,7 +16,7 @@ pub async fn resolve_page_links(
     lang: &str,
     links: &[String],
 ) -> DomainResult<HashMap<String, ResolvedLink>> {
-    let links = parse_links(links);
+    let links = parse_links(links, modid);
     let requests = link_requests(&links, modid);
 
     let item_refs = repo.resolve_item_page_paths(&requests.items).await?;

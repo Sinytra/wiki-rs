@@ -9,5 +9,6 @@ pub mod metadata;
 pub mod pages;
 pub mod resolve;
 pub mod search;
+pub mod shorthand;
 pub mod tab_names;
 pub mod tree;

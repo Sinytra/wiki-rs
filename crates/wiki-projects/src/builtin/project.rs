@@ -60,6 +60,10 @@ impl Project for BuiltinProject {
         &self.record.id
     }
 
+    fn modid(&self) -> Option<&str> {
+        self.record.modid.as_deref()
+    }
+
     fn locale(&self) -> &str {
         DEFAULT_LOCALE
     }

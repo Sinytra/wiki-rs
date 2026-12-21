@@ -178,6 +178,10 @@ impl Project for LocalProject {
         &self.record.id
     }
 
+    fn modid(&self) -> Option<&str> {
+        self.record.modid.as_deref()
+    }
+
     fn locale(&self) -> &str {
         self.options.locale().unwrap_or(DEFAULT_LOCALE)
     }

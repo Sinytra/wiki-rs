@@ -47,6 +47,13 @@ impl ResourceLocation {
         Some(Self { namespace, path })
     }
 
+    pub fn parse_in_project(s: &str, modid: Option<&str>) -> Option<Self> {
+        match s.strip_prefix(':') {
+            Some(path) => Self::parse(&format!("{}:{path}", modid?)),
+            None => Self::parse(s),
+        }
+    }
+
     fn validate(s: &str) -> bool {
         if s.is_empty() {
             return false;
