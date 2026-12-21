@@ -18,6 +18,7 @@ pub struct PlatformProject {
     pub project_type: ProjectType,
     pub icon_url: Option<String>,
     pub platform: String,
+    pub is_public: bool,
 }
 
 #[derive(Clone)]

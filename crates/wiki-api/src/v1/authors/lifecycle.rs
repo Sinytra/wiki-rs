@@ -1,6 +1,6 @@
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
-use crate::extractors::{Authenticated, UserProject, ValidJson};
+use crate::extractors::{Authenticated, UserProject, ValidJson, get_user_project_check};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Query, State};
@@ -144,9 +144,7 @@ pub async fn update_source(
     .await?;
 
     let project_id = validated.project.id.clone().unwrap();
-    let _ = query::project::find_by_id(&state.db, &project_id)
-        .await
-        .map_err(|_| ApiError::not_found())?;
+    get_user_project_check(&state.db, &user.id, &project_id).await?;
 
     let record = validated.project.update(&state.db).await.map_err(|e| {
         error!("Failed to update project in database: {e}");
@@ -179,6 +177,13 @@ pub async fn update(
     let level = access::get_user_access_level(&state.db, &record, &Actor::from(&user)).await?;
     if level != ProjectMemberRole::Owner {
         return Err(ApiError::Forbidden);
+    }
+
+    if body.visibility == Some(ProjectVisibility::Public)
+        && record.visibility != ProjectVisibility::Public
+    {
+        management::verify_platforms_public(&state.platforms, &record.platforms.0, state.local_env)
+            .await?;
     }
 
     query::project::update_visibility(&state.db, record, body.visibility).await?;

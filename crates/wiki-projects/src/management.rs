@@ -99,6 +99,48 @@ fn is_owner(owners: &[String], username: &str) -> bool {
     owners.iter().any(|o| o.to_lowercase() == lower)
 }
 
+async fn find_public_project(
+    platforms: &Platforms,
+    platform: &str,
+    slug: &str,
+    local_env: bool,
+) -> DomainResult<PlatformProject> {
+    if platform == curseforge::PLATFORM && !platforms.curseforge.is_available() {
+        // TODO Use ProjectError
+        return Err(DomainError::BadRequest("cf_unavailable".into()));
+    }
+
+    let project = platforms
+        .get_project(platform, slug, false)
+        .await
+        .map_err(|e| DomainError::Internal(format!("platform lookup failed: {e}")))?
+        .ok_or_else(|| DomainError::BadRequest("no_project".into()))?; // TODO ProjectError
+
+    if !local_env && !project.is_public {
+        return Err(DomainError::Project {
+            error: ProjectError::PlatformProjectNotPublic,
+            message: format!("Project '{slug}' is not publicly available on {platform}"),
+        });
+    }
+
+    Ok(project)
+}
+
+pub async fn verify_platforms_public(
+    platforms: &Platforms,
+    slugs: &HashMap<String, String>,
+    local_env: bool,
+) -> DomainResult<()> {
+    if local_env {
+        return Ok(());
+    }
+
+    for (platform, slug) in slugs {
+        find_public_project(platforms, platform, slug, local_env).await?;
+    }
+    Ok(())
+}
+
 pub async fn validate_platform(
     db: &DatabaseConnection,
     platforms: &Platforms,
@@ -112,16 +154,7 @@ pub async fn validate_platform(
     modrinth_id: Option<&str>,
     local_env: bool,
 ) -> DomainResult<PlatformProject> {
-    if platform == curseforge::PLATFORM && !platforms.curseforge.is_available() {
-        // TODO Use ProjectError
-        return Err(DomainError::BadRequest("cf_unavailable".into()));
-    }
-
-    let platform_proj = platforms
-        .get_project(platform, slug, false)
-        .await
-        .map_err(|e| DomainError::Internal(format!("platform lookup failed: {e}")))?
-        .ok_or_else(|| DomainError::BadRequest("no_project".into()))?; // TODO ProjectError
+    let platform_proj = find_public_project(platforms, platform, slug, local_env).await?;
 
     let mut skip_check = local_env;
     if !skip_check

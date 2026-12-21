@@ -6,6 +6,11 @@ use tracing::warn;
 const CURSEFORGE_API: &str = "https://api.curseforge.com";
 const MC_GAME_ID: u32 = 432;
 pub const PLATFORM: &str = "curseforge";
+const STATUS_APPROVED: i64 = 4;
+
+pub fn is_public_status(status: i64) -> bool {
+    status == STATUS_APPROVED
+}
 
 fn class_to_type(class_id: i64) -> Option<ProjectType> {
     match class_id {
@@ -42,6 +47,7 @@ struct ProjectData {
     name: String,
     #[serde(rename = "classId")]
     class_id: i64,
+    status: i64,
     #[serde(default)]
     links: Option<Links>,
     #[serde(default)]
@@ -92,6 +98,7 @@ impl CurseForge {
                     project_type,
                     icon_url: resp.logo.and_then(|l| l.url),
                     platform: PLATFORM.to_owned(),
+                    is_public: is_public_status(resp.status),
                 }))
             }
             None => Ok(None),

@@ -8,10 +8,15 @@ use crate::platforms::{PlatformProject, ProjectType};
 const MODRINTH_API: &str = "https://api.modrinth.com";
 pub const PLATFORM: &str = "modrinth";
 
+pub fn is_public_status(status: &str) -> bool {
+    matches!(status, "approved" | "unlisted" | "archived")
+}
+
 #[derive(Debug, Deserialize)]
 struct ProjectResp {
     slug: String,
     name: String,
+    status: String,
     #[serde(default)]
     link_urls: Option<LinkUrls>,
     #[serde(default)]
@@ -94,6 +99,7 @@ impl Modrinth {
             project_type,
             icon_url: project.icon_url,
             platform: PLATFORM.to_owned(),
+            is_public: is_public_status(&project.status),
         }))
     }
 

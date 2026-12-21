@@ -74,6 +74,7 @@ pub enum ProjectError {
     InvalidVersionBranch,
     InvalidFrontmatter,
     MissingPlatformProject,
+    PlatformProjectNotPublic,
     NoPageTitle,
     MissingRequiredAttribute,
     IllegalId,

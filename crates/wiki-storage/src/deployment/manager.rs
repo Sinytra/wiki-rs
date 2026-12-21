@@ -237,9 +237,9 @@ impl DeploymentManager {
                         | ProjectError::NoBranch
                         | ProjectError::RequiresAuth
                         | ProjectError::RepoTooLarge => ProjectIssueType::GitClone,
-                        ProjectError::NotOwner | ProjectError::MissingPlatformProject => {
-                            ProjectIssueType::Meta
-                        }
+                        ProjectError::NotOwner
+                        | ProjectError::MissingPlatformProject
+                        | ProjectError::PlatformProjectNotPublic => ProjectIssueType::Meta,
                         _ => ProjectIssueType::Internal,
                     };
                     project_issues.add(ProjectIssue {

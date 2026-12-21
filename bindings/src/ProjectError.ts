@@ -16,6 +16,7 @@ export type ProjectError =
   | "invalid_version_branch"
   | "invalid_frontmatter"
   | "missing_platform_project"
+  | "platform_project_not_public"
   | "no_page_title"
   | "missing_required_attribute"
   | "illegal_id"
