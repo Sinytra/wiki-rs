@@ -59,6 +59,7 @@ fn api_routes() -> Router<AppState> {
         // Docs
         .route("/docs/{project}", get(docs::project_info))
         .route("/docs/{project}/index", get(docs::index_page))
+        .route("/docs/{project}/homepage", get(docs::homepage))
         .route("/docs/{project}/page/{*path}", get(docs::page))
         .route("/docs/{project}/tree", get(docs::tree))
         // Game content

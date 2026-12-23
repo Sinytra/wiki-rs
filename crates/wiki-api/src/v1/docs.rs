@@ -12,6 +12,7 @@ use tokio::io::AsyncReadExt;
 use wiki_db::query;
 use wiki_domain::content::ResourceLocation;
 use wiki_domain::error::DomainResult;
+use wiki_domain::pages::homepage::Homepage;
 use wiki_domain::pages::metadata::Frontmatter;
 use wiki_domain::project::ProjectPage;
 use wiki_domain::response::{ProjectData, ProjectSummary, TreeResponse};
@@ -89,6 +90,11 @@ pub async fn index_page(
         },
     )
     .await
+}
+
+#[tracing::instrument(name = "Getting homepage", skip_all)]
+pub async fn homepage(ResolvedProject(resolved): ResolvedProject) -> ApiResult<Json<Homepage>> {
+    Ok(Json(resolved.homepage().await?))
 }
 
 async fn page_response(

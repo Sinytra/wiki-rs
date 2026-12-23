@@ -10,7 +10,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tracing::warn;
 use wiki_content::content::{ContentScan, content_tree, scan_content_pages, tree_file_paths};
-use wiki_content::layout::{Layout, Section};
+use wiki_content::homepage::{HomepageConfig, read_homepage, validate_homepage_file};
+use wiki_content::layout::{HomepageFile, Layout, Section};
 use wiki_content::links::PageLink;
 use wiki_content::metadata::{ProjectMetadataError, parse_project_metadata};
 use wiki_content::resolve::{LinkData, ProjectView};
@@ -256,6 +257,10 @@ impl ProjectFormat {
         !comps.as_path().as_os_str().is_empty()
     }
 
+    pub fn homepage_file(&self, path: &Path) -> Option<HomepageFile> {
+        self.layout.homepage_file(&self.rel_path_with_ext(path))
+    }
+
     // Content
 
     pub fn scan_content_pages(&self, modid: &str) -> ContentScan {
@@ -316,6 +321,18 @@ impl ProjectFormat {
         Ok(metadata)
     }
 
+    pub fn read_homepage(&self) -> HomepageConfig {
+        let (config, issues) = read_homepage(
+            &DiskFs::new(&self.root),
+            self.layout,
+            self.locale.as_deref(),
+        );
+        for issue in &issues {
+            warn!(path = %issue.path, "invalid homepage file: {}", issue.message);
+        }
+        config
+    }
+
     #[tracing::instrument(name = "Reading page at path", skip(self))]
     pub fn read_page(&self, path: &Path) -> Result<RawPage, RuntimeReadError> {
         let content = fs::read_to_string(path).map_err(|e| match e.kind() {
@@ -354,6 +371,13 @@ impl ProjectFormat {
     }
 
     pub fn validate_file(&self, path: &Path, ext: &str) -> StorageResult<()> {
+        if let Some(file) = self.homepage_file(path) {
+            let text = fs::read_to_string(path)
+                .map_err(|e| StorageError::project(ProjectError::InvalidFile, e.to_string()))?;
+            return validate_homepage_file(file, &text)
+                .map_err(|e| StorageError::project(ProjectError::InvalidFile, e.to_string()));
+        }
+
         match ext {
             // Markdown: validate frontmatter only
             ".mdx" => match read_frontmatter(path) {

@@ -13,6 +13,7 @@ use wiki_domain::content::{GameRecipeType, ResolvedGameRecipe, ResolvedItem, Res
 use wiki_domain::error::{
     DomainError, DomainResult, ProjectError, ProjectIssueLevel, ProjectIssueType,
 };
+use wiki_domain::pages::homepage::Homepage;
 use wiki_domain::pages::metadata::{Frontmatter, Infobox};
 use wiki_domain::pagination::{PaginatedData, TableQueryParams};
 use wiki_domain::project::{ContentFileTree, FileType, ProjectPage};
@@ -264,6 +265,28 @@ impl Project for LocalProject {
         }
 
         Ok(page)
+    }
+
+    async fn homepage(&self) -> DomainResult<Homepage> {
+        let config = self.format.read_homepage();
+
+        let builtin = self.resolver.builtin().await?;
+        let links = resolve_page_links(
+            self.format.as_ref(),
+            &self.repo,
+            builtin.as_ref(),
+            self.record.modid.as_deref(),
+            self.locale(),
+            &config.wiki_links(),
+        )
+        .await?;
+
+        let contents = match self.project_contents().await {
+            Err(DomainError::NotFound) => ContentFileTree::new(),
+            contents => contents?,
+        };
+
+        Ok(config.build(&links, &contents))
     }
 
     async fn item_content_pages(

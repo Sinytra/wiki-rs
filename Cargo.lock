@@ -5946,12 +5946,15 @@ name = "wiki-content"
 version = "0.1.0"
 dependencies = [
  "garde",
+ "indexmap",
  "markdown",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "serde_yml",
  "thiserror 2.0.18",
+ "toml",
+ "url",
  "wiki-domain",
 ]
 

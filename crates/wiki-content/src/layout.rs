@@ -4,6 +4,7 @@ use wiki_domain::metadata::ProjectSchemaVersion;
 
 pub const WIKI_META_FILE: &str = "sinytra-wiki.json";
 pub const FOLDER_META_FILE: &str = "_meta.json";
+pub const HOMEPAGE_FILE: &str = "homepage.toml";
 pub const DOCS_FILE_EXT: &str = "mdx";
 
 const ASSET_EXT: &str = ".png";
@@ -17,6 +18,12 @@ const WORKBENCHES_FILE: &str = "workbenches.json";
 pub enum Section {
     Docs,
     Content,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomepageFile {
+    Main,
+    Translation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +100,17 @@ impl Layout {
 
     pub fn localized_path(&self, rel: &str, locale: &str) -> String {
         join(&[self.translations_dir(), locale, rel.trim_start_matches('/')])
+    }
+
+    pub fn homepage_file(&self, rel: &str) -> Option<HomepageFile> {
+        if rel == HOMEPAGE_FILE {
+            return Some(HomepageFile::Main);
+        }
+        let (locale, file) = rel
+            .strip_prefix(self.translations_dir())?
+            .strip_prefix('/')?
+            .split_once('/')?;
+        (!locale.is_empty() && file == HOMEPAGE_FILE).then_some(HomepageFile::Translation)
     }
 
     pub fn item_properties_path(&self, modid: &str) -> String {

@@ -2,10 +2,11 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
-use wiki_content::content::{ContentIssue, content_tree, scan_content_pages};
+use wiki_content::content::{ContentIssue, ContentScan, content_tree, scan_content_pages};
 use wiki_content::fs::{ContentFs, DirEntry};
+use wiki_content::homepage::{HomepageIssue, read_homepage};
 use wiki_content::infobox::{default_infobox, merge_infobox};
-use wiki_content::layout::{Layout, Section};
+use wiki_content::layout::{HOMEPAGE_FILE, Layout, Section};
 use wiki_content::links::parse_links;
 use wiki_content::markdown::{collect_links, first_h1, parse_frontmatter, parse_mdast};
 use wiki_content::metadata::parse_project_metadata;
@@ -13,6 +14,7 @@ use wiki_content::resolve::{LinkData, ProjectView, link_data_from_pages};
 use wiki_content::tree::{TreeIssue, build_tree};
 use wiki_domain::content::ResourceLocation;
 use wiki_domain::metadata::ProjectSchemaVersion;
+use wiki_domain::pages::homepage::Homepage;
 use wiki_domain::pages::metadata::Frontmatter;
 use wiki_domain::tree::ContentFileTree;
 
@@ -23,6 +25,7 @@ import type {
   ContentFileTreeEntry,
   FileTreeEntry,
   Frontmatter,
+  Homepage,
   Infobox,
   ProjectMetadata,
   ProjectSchemaVersion,
@@ -53,6 +56,16 @@ export interface ContentTree {
   tree: ContentFileTreeEntry[];
   issues: TreeIssue[];
   page_issues: ContentIssue[];
+}
+
+export interface HomepageIssue {
+  path: string;
+  message: string;
+}
+
+export interface HomepageResult {
+  homepage: Homepage;
+  issues: HomepageIssue[];
 }
 
 export interface ParsedPage {
@@ -300,21 +313,76 @@ pub fn build_content_tree(
 ) -> Result<JsValue, JsError> {
     let layout = layout_from_js(schema)?;
     let fs = NodeFs { root: root.into() };
+    let scan = modid
+        .map(|modid| scan_content_pages(&fs, layout, &modid))
+        .unwrap_or_default();
+    to_js(&scanned_content_tree(&fs, layout, locale.as_deref(), scan))
+}
 
-    let (refs, page_issues) = match modid {
-        Some(modid) => {
-            let scan = scan_content_pages(&fs, layout, &modid);
-            let refs = scan.pages.into_iter().map(|p| (p.slug, p.r#ref)).collect();
-            (refs, scan.issues)
-        }
-        None => Default::default(),
-    };
-
-    let docs = build_tree(&fs, layout, Section::Content, locale.as_deref());
-    to_js(&ContentTreeResult {
-        tree: content_tree(&fs, layout, locale.as_deref(), docs.tree, &refs),
+fn scanned_content_tree(
+    fs: &NodeFs,
+    layout: Layout,
+    locale: Option<&str>,
+    scan: ContentScan,
+) -> ContentTreeResult {
+    let refs = scan.pages.into_iter().map(|p| (p.slug, p.r#ref)).collect();
+    let docs = build_tree(fs, layout, Section::Content, locale);
+    ContentTreeResult {
+        tree: content_tree(fs, layout, locale, docs.tree, &refs),
         issues: docs.issues,
-        page_issues,
+        page_issues: scan.issues,
+    }
+}
+
+#[derive(Serialize)]
+struct HomepageResult {
+    homepage: Homepage,
+    issues: Vec<HomepageIssue>,
+}
+
+#[wasm_bindgen(js_name = buildHomepage, unchecked_return_type = "HomepageResult")]
+pub fn build_homepage(
+    root: &str,
+    #[wasm_bindgen(unchecked_param_type = "ProjectSchemaVersion")] schema: JsValue,
+    modid: Option<String>,
+    locale: Option<String>,
+    lang: &str,
+) -> Result<JsValue, JsError> {
+    let layout = layout_from_js(schema)?;
+    let fs = NodeFs { root: root.into() };
+    let modid = modid.as_deref();
+    let locale = locale.as_deref();
+    let (config, mut issues) = read_homepage(&fs, layout, locale);
+
+    let scan = modid
+        .map(|modid| scan_content_pages(&fs, layout, modid))
+        .unwrap_or_default();
+    let view = ProjectView {
+        fs: &fs,
+        layout,
+        locale,
+        lang,
+    };
+    let links = view.resolve_links(
+        &parse_links(&config.wiki_links(), modid),
+        modid,
+        &link_data_from_pages(&scan.pages),
+    );
+    issues.extend(
+        config
+            .featured
+            .iter()
+            .filter(|link| !links.contains_key(*link))
+            .map(|link| HomepageIssue {
+                path: HOMEPAGE_FILE.to_owned(),
+                message: format!("featured: page '{link}' doesn't exist"),
+            }),
+    );
+
+    let contents = scanned_content_tree(&fs, layout, locale, scan);
+    to_js(&HomepageResult {
+        homepage: config.build(&links, &contents.tree),
+        issues,
     })
 }
 

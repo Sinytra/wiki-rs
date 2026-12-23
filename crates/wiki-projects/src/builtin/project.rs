@@ -11,6 +11,7 @@ use wiki_db::entity::{project, project_version};
 use wiki_db::repo::ProjectRepo;
 use wiki_domain::content::{GameRecipeType, ResolvedGameRecipe, ResolvedItem, ResourceLocation};
 use wiki_domain::error::{DomainError, DomainResult};
+use wiki_domain::pages::homepage::Homepage;
 use wiki_domain::pages::metadata::Frontmatter;
 use wiki_domain::pagination::{PaginatedData, TableQueryParams};
 use wiki_domain::project::{
@@ -91,6 +92,10 @@ impl Project for BuiltinProject {
     }
 
     async fn read_content_page(&self, _ref: &str) -> DomainResult<ProjectPage> {
+        Err(DomainError::NotFound)
+    }
+
+    async fn homepage(&self) -> DomainResult<Homepage> {
         Err(DomainError::NotFound)
     }
 

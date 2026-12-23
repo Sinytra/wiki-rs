@@ -1,5 +1,6 @@
 pub mod content;
 pub mod fs;
+pub mod homepage;
 pub mod infobox;
 pub mod json;
 pub mod layout;

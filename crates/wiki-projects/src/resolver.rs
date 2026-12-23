@@ -109,7 +109,8 @@ impl ProjectResolver {
             .map_err(|_| DomainError::NotFound)?;
         let resolved = self.resolve_record(record, options).await?;
 
-        let cached: DynProject = Arc::new(CachedProject::new(resolved, self.cache.clone()));
+        let cached: DynProject =
+            Arc::new(CachedProject::new(resolved, self.cache.clone(), options));
         self.resolve_cache.insert(key, cached.clone());
 
         Ok(cached)

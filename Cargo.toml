@@ -105,6 +105,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yml = "0.0.12"
 serde_path_to_error = "0.1.20"
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+indexmap = { version = "2", features = ["serde"] }
 markdown = "1"
 chrono = { version = "0.4", features = ["serde"] }
 strum = { version = "0.28", features = ["derive"] }

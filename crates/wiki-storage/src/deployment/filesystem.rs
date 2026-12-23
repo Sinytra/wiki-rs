@@ -14,6 +14,7 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
 ];
 
 const MIME_TYPE_TEXT: &str = "text/plain";
+const MIME_SAMPLE_SIZE: usize = 8192;
 
 pub fn is_valid_mime_type_for(ext: &str, mime_type: &str) -> bool {
     let valid_types = match ext {
@@ -29,6 +30,14 @@ pub fn is_valid_mime_type_for(ext: &str, mime_type: &str) -> bool {
         _ => &[] as &'static [&'static str],
     };
     valid_types.contains(&mime_type)
+}
+
+fn is_text_sample(bytes: &[u8]) -> bool {
+    match std::str::from_utf8(bytes) {
+        Ok(_) => true,
+        // The sample may end in the middle of a character
+        Err(e) => bytes.len() == MIME_SAMPLE_SIZE && e.error_len().is_none(),
+    }
 }
 
 pub struct FileCopier {
@@ -85,7 +94,11 @@ impl FileCopier {
                 continue;
             };
 
-            if !self.is_allowed_file(&entry.path(), &ext).unwrap_or(false) {
+            // Homepage files skip this check so that an unreadable one fails validation
+            // instead of being left out silently
+            if self.format.homepage_file(&entry.path()).is_none()
+                && !self.is_allowed_file(&entry.path(), &ext).unwrap_or(false)
+            {
                 warn!(file = %entry.path().display(), "Skipping non-allowed file");
                 continue;
             }
@@ -126,21 +139,14 @@ impl FileCopier {
             return Ok(false);
         }
 
-        let mut file = File::open(path)?;
+        let mut bytes = Vec::with_capacity(MIME_SAMPLE_SIZE);
+        File::open(path)?
+            .take(MIME_SAMPLE_SIZE as u64)
+            .read_to_end(&mut bytes)?;
 
-        let mut buf = [0u8; 8192];
-        let n = file.read(&mut buf)?;
-        let bytes = &buf[..n];
-
-        let mime_type = match infer::get(bytes) {
+        let mime_type = match infer::get(&bytes) {
             Some(kind) => Some(kind.mime_type()),
-            None => {
-                if std::str::from_utf8(bytes).is_ok() {
-                    Some(MIME_TYPE_TEXT)
-                } else {
-                    None
-                }
-            }
+            None => is_text_sample(&bytes).then_some(MIME_TYPE_TEXT),
         };
 
         Ok(match mime_type {

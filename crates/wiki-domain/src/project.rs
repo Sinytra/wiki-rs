@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::content::{GameRecipeType, ResolvedGameRecipe, ResolvedItem, ResourceLocation};
 use crate::error::DomainResult;
+use crate::pages::homepage::Homepage;
 use crate::pages::links::ResolvedLink;
 use crate::pages::metadata::Frontmatter;
 use crate::pagination::{PaginatedData, TableQueryParams};
@@ -124,6 +125,7 @@ pub trait Project: Send + Sync {
     async fn read_docs_index_page(&self) -> DomainResult<(ProjectPage, Frontmatter)>;
     async fn read_docs_page(&self, slug: &str) -> DomainResult<(ProjectPage, Frontmatter)>;
     async fn read_content_page(&self, p_ref: &str) -> DomainResult<ProjectPage>;
+    async fn homepage(&self) -> DomainResult<Homepage>;
 
     // Game content
     async fn item_content_pages(

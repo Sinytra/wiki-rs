@@ -10,11 +10,12 @@ use tracing::warn;
 
 use wiki_domain::content::{GameRecipeType, ResolvedGameRecipe, ResolvedItem, ResourceLocation};
 use wiki_domain::error::{DomainError, DomainResult};
+use wiki_domain::pages::homepage::Homepage;
 use wiki_domain::pages::metadata::Frontmatter;
 use wiki_domain::pagination::{PaginatedData, TableQueryParams};
 use wiki_domain::project::{
     ContentFileTree, FileTree, FullItemData, FullRecipeData, FullTagData, ItemContentPage, Project,
-    ProjectPage,
+    ProjectOptions, ProjectPage,
 };
 use wiki_domain::response::{ProjectInfo, ProjectVersionData};
 use wiki_storage::cache::ProjectCacheProvider;
@@ -32,9 +33,9 @@ pub struct CachedProject {
 }
 
 impl CachedProject {
-    pub fn new(inner: Arc<dyn Project>, cache: MemoryCache) -> Self {
+    pub fn new(inner: Arc<dyn Project>, cache: MemoryCache, options: &ProjectOptions) -> Self {
         Self {
-            cache_keys: ProjectCacheProvider::new(inner.id().to_owned()),
+            cache_keys: ProjectCacheProvider::new(inner.id(), options),
             inner,
             cache,
             in_flight: Arc::new(TaskManager::new()),
@@ -135,6 +136,10 @@ impl Project for CachedProject {
 
     async fn read_content_page(&self, id: &str) -> DomainResult<ProjectPage> {
         self.inner.read_content_page(id).await
+    }
+
+    async fn homepage(&self) -> DomainResult<Homepage> {
+        self.inner.homepage().await
     }
 
     async fn item_content_pages(
