@@ -24,7 +24,6 @@ export type { GameContentType } from "./GameContentType";
 export type { GameRecipeType } from "./GameRecipeType";
 export type { GitRevision } from "./GitRevision";
 export type { Homepage } from "./Homepage";
-export type { HomepageContentEntry } from "./HomepageContentEntry";
 export type { HomepageLink } from "./HomepageLink";
 export type { HomepageSection } from "./HomepageSection";
 export type { HomepageSectionType } from "./HomepageSectionType";

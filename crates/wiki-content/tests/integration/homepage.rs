@@ -2,13 +2,12 @@ use std::collections::HashMap;
 
 use wiki_content::fs::{ContentFs, DirEntry};
 use wiki_content::homepage::{
-    HomepageConfig, content_preview, parse_homepage, parse_homepage_translation, read_homepage,
+    HomepageConfig, parse_homepage, parse_homepage_translation, read_homepage,
 };
 use wiki_content::layout::{HomepageFile, Layout};
 use wiki_domain::metadata::ProjectSchemaVersion;
 use wiki_domain::pages::homepage::HomepageSectionType;
 use wiki_domain::pages::links::{ResolvedLink, ResolvedLinkType};
-use wiki_domain::tree::{ContentFileTreeEntry, FileType};
 
 const EXAMPLE: &str = r##"
 summary = "A technology-focused mod"
@@ -69,32 +68,10 @@ fn assert_error(text: &str, expected: &str) {
     assert!(message.contains(expected), "{message:?} for {text}");
 }
 
-fn page(name: &str, icon: Option<&str>) -> ContentFileTreeEntry {
-    ContentFileTreeEntry {
-        r#ref: Some(name.to_owned()),
-        name: name.to_owned(),
-        icon: icon.map(str::to_owned),
-        path: name.to_owned(),
-        r#type: FileType::File,
-        item_ids: Vec::new(),
-        children: Vec::new(),
-    }
-}
-
-fn folder(name: &str, children: Vec<ContentFileTreeEntry>) -> ContentFileTreeEntry {
-    ContentFileTreeEntry {
-        r#ref: None,
-        r#type: FileType::Dir,
-        children,
-        ..page(name, None)
-    }
-}
-
 #[test]
 fn parses_full_example() {
     let config = parse_homepage(EXAMPLE).unwrap();
     assert_eq!(config.summary.as_deref(), Some("A technology-focused mod"));
-    assert!(config.gallery);
     assert_eq!(
         ids(&config),
         ["description", "support", "navigation", "links"]
@@ -113,7 +90,10 @@ fn parses_full_example() {
 fn empty_file_matches_defaults() {
     let config = parse_homepage("").unwrap();
     assert_eq!(config, HomepageConfig::default());
-    assert_eq!(ids(&config), ["description", "navigation", "links"]);
+    assert_eq!(
+        ids(&config),
+        ["description", "gallery", "navigation", "links"]
+    );
 }
 
 #[test]
@@ -121,12 +101,37 @@ fn orders_sections() {
     let sections = "[sections.zebra]\nbody='z'\n[sections.apple]\nbody='a'\n";
     assert_eq!(
         ids(&parse_homepage(sections).unwrap()),
-        ["description", "zebra", "apple", "navigation", "links"]
+        [
+            "description",
+            "gallery",
+            "zebra",
+            "apple",
+            "navigation",
+            "links"
+        ]
     );
     assert_eq!(
         ids(&parse_homepage(&format!("layout=['links','apple']\n{sections}")).unwrap()),
         ["links", "apple", "description", "zebra", "navigation"]
     );
+}
+
+#[test]
+fn gallery_follows_layout() {
+    let config = parse_homepage("layout=['links','gallery']").unwrap();
+    assert_eq!(
+        ids(&config),
+        ["links", "gallery", "description", "navigation"]
+    );
+    assert_eq!(config.sections[1].r#type, HomepageSectionType::Gallery);
+
+    for layout in ["layout=['description']", "layout=[]"] {
+        assert_eq!(
+            ids(&parse_homepage(layout).unwrap()),
+            ["description", "navigation", "links"]
+        );
+    }
+    assert_error("gallery = false", "unknown field `gallery`");
 }
 
 #[test]
@@ -149,10 +154,46 @@ fn rejects_invalid_sections() {
     );
     assert_error("layout = ['licenses']", "can't be moved");
     assert_error("[sections.navigation]\nbody='a'", "can't be customized");
+    assert_error("[sections.gallery]\nbody='a'", "can't be customized");
     assert_error("[sections.licenses]\nbody='a'", "sinytra-wiki.json");
     assert_error("[sections.a]\ntitle='a'\nbody='a'", "unknown field `title`");
     assert_error("[sections.a]\nbody=' '", "sections.a: 'body' is required");
     assert_error("[sections.'A b']\nbody='a'", "ID may only contain");
+}
+
+#[test]
+fn accepts_links_as_strings() {
+    let config = parse_homepage(
+        "[links]\nkofi='https://ko-fi.com/a'\ndiscord='https://discord.gg/a'\n[links.forum]\nname='Forum'\nurl='https://a.b'\n",
+    )
+    .unwrap();
+    let links: Vec<_> = config
+        .links
+        .iter()
+        .map(|l| (l.id.as_str(), l.url.as_str(), l.name.as_deref()))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("kofi", "https://ko-fi.com/a", None),
+            ("discord", "https://discord.gg/a", None),
+            ("forum", "https://a.b", Some("Forum")),
+        ]
+    );
+    assert_eq!(
+        parse_homepage("links.discord='https://a.b'").unwrap(),
+        parse_homepage("[links.discord]\nurl='https://a.b'").unwrap()
+    );
+
+    assert_error("[links]\ndiscord='http://a.b'", "https://");
+    assert_error("[links]\nmodrinth='https://a.b'", "sinytra-wiki.json");
+    assert_error(
+        "[links]\nforum='https://a.b'",
+        "links.forum: 'name' is required",
+    );
+    let message = error("[links]\nkofi='https://a.b'\ndiscord=1");
+    assert!(message.contains("line 3"), "{message}");
+    assert!(message.contains("expected a URL or a table"), "{message}");
 }
 
 #[test]
@@ -246,39 +287,10 @@ fn builds_homepage_with_known_links() {
         options: None,
     };
     let links = HashMap::from([("$getting_started".to_owned(), resolved)]);
-    let homepage = config.build(&links, &[]);
+    let homepage = config.build(&links);
     assert_eq!(homepage.featured.len(), 1);
     assert_eq!(homepage.featured[0].r#ref, "getting_started");
     assert_eq!(homepage.resolved_links.len(), 1);
-    assert!(homepage.content.is_empty());
-}
-
-#[test]
-fn previews_content() {
-    let tree = [
-        folder("empty", vec![folder("nested", vec![])]),
-        folder(
-            "tools",
-            vec![
-                folder(
-                    "basic",
-                    vec![page("hammer", None), page("wrench", Some("a:b"))],
-                ),
-                page("saw", Some("c:d")),
-            ],
-        ),
-        page("loose", None),
-    ];
-    let preview = content_preview(&tree);
-    assert_eq!(preview.len(), 1);
-    assert_eq!(preview[0].name, "tools");
-    assert_eq!(preview[0].page_count, 3);
-    assert_eq!(preview[0].icon.as_deref(), Some("a:b"));
-
-    let pages: Vec<_> = (0..10).map(|i| page(&i.to_string(), None)).collect();
-    let preview = content_preview(&pages);
-    assert_eq!(preview.len(), 8);
-    assert_eq!(preview[0].r#ref.as_deref(), Some("0"));
 }
 
 #[test]

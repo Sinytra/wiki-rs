@@ -281,12 +281,7 @@ impl Project for LocalProject {
         )
         .await?;
 
-        let contents = match self.project_contents().await {
-            Err(DomainError::NotFound) => ContentFileTree::new(),
-            contents => contents?,
-        };
-
-        Ok(config.build(&links, &contents))
+        Ok(config.build(&links))
     }
 
     async fn item_content_pages(

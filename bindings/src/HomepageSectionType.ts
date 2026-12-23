@@ -2,6 +2,7 @@
 
 export type HomepageSectionType =
   | "description"
+  | "gallery"
   | "navigation"
   | "links"
   | "custom";

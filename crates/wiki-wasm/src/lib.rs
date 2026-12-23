@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
-use wiki_content::content::{ContentIssue, ContentScan, content_tree, scan_content_pages};
+use wiki_content::content::{ContentIssue, content_tree, scan_content_pages};
 use wiki_content::fs::{ContentFs, DirEntry};
 use wiki_content::homepage::{HomepageIssue, read_homepage};
 use wiki_content::infobox::{default_infobox, merge_infobox};
@@ -313,25 +313,22 @@ pub fn build_content_tree(
 ) -> Result<JsValue, JsError> {
     let layout = layout_from_js(schema)?;
     let fs = NodeFs { root: root.into() };
-    let scan = modid
-        .map(|modid| scan_content_pages(&fs, layout, &modid))
-        .unwrap_or_default();
-    to_js(&scanned_content_tree(&fs, layout, locale.as_deref(), scan))
-}
 
-fn scanned_content_tree(
-    fs: &NodeFs,
-    layout: Layout,
-    locale: Option<&str>,
-    scan: ContentScan,
-) -> ContentTreeResult {
-    let refs = scan.pages.into_iter().map(|p| (p.slug, p.r#ref)).collect();
-    let docs = build_tree(fs, layout, Section::Content, locale);
-    ContentTreeResult {
-        tree: content_tree(fs, layout, locale, docs.tree, &refs),
+    let (refs, page_issues) = match modid {
+        Some(modid) => {
+            let scan = scan_content_pages(&fs, layout, &modid);
+            let refs = scan.pages.into_iter().map(|p| (p.slug, p.r#ref)).collect();
+            (refs, scan.issues)
+        }
+        None => Default::default(),
+    };
+
+    let docs = build_tree(&fs, layout, Section::Content, locale.as_deref());
+    to_js(&ContentTreeResult {
+        tree: content_tree(&fs, layout, locale.as_deref(), docs.tree, &refs),
         issues: docs.issues,
-        page_issues: scan.issues,
-    }
+        page_issues,
+    })
 }
 
 #[derive(Serialize)]
@@ -354,9 +351,6 @@ pub fn build_homepage(
     let locale = locale.as_deref();
     let (config, mut issues) = read_homepage(&fs, layout, locale);
 
-    let scan = modid
-        .map(|modid| scan_content_pages(&fs, layout, modid))
-        .unwrap_or_default();
     let view = ProjectView {
         fs: &fs,
         layout,
@@ -366,7 +360,7 @@ pub fn build_homepage(
     let links = view.resolve_links(
         &parse_links(&config.wiki_links(), modid),
         modid,
-        &link_data_from_pages(&scan.pages),
+        &scanned_link_data(&fs, layout, modid),
     );
     issues.extend(
         config
@@ -379,9 +373,8 @@ pub fn build_homepage(
             }),
     );
 
-    let contents = scanned_content_tree(&fs, layout, locale, scan);
     to_js(&HomepageResult {
-        homepage: config.build(&links, &contents.tree),
+        homepage: config.build(&links),
         issues,
     })
 }

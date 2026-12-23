@@ -1,14 +1,13 @@
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 use indexmap::IndexMap;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{self, DeserializeOwned, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use url::Url;
-use wiki_domain::pages::homepage::{
-    Homepage, HomepageContentEntry, HomepageLink, HomepageSection, HomepageSectionType,
-};
+use wiki_domain::pages::homepage::{Homepage, HomepageLink, HomepageSection, HomepageSectionType};
 use wiki_domain::pages::links::ResolvedLink;
-use wiki_domain::tree::{ContentFileTreeEntry, FileType};
 
 use crate::fs::ContentFs;
 use crate::json::strip_bom;
@@ -17,9 +16,9 @@ use crate::links::{LinkTarget, is_special_link, parse_link};
 use crate::markdown::{collect_links, parse_mdast};
 
 pub const MAX_FEATURED: usize = 4;
-pub const MAX_CONTENT_ENTRIES: usize = 8;
 
 const DESCRIPTION: &str = "description";
+const GALLERY: &str = "gallery";
 const NAVIGATION: &str = "navigation";
 const LINKS: &str = "links";
 const LICENSES: &str = "licenses";
@@ -50,8 +49,7 @@ struct RawHomepage {
     layout: Option<Vec<String>>,
     #[serde(default)]
     featured: Vec<String>,
-    gallery: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_links")]
     links: IndexMap<String, RawLink>,
     #[serde(default)]
     sections: IndexMap<String, RawSection>,
@@ -64,6 +62,44 @@ struct RawLink {
     url: String,
     icon: Option<String>,
     color: Option<String>,
+}
+
+struct LinkOrUrl(RawLink);
+
+impl<'de> Deserialize<'de> for LinkOrUrl {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct LinkVisitor;
+
+        impl<'de> Visitor<'de> for LinkVisitor {
+            type Value = RawLink;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a URL or a table with 'url'")
+            }
+
+            fn visit_str<E: de::Error>(self, url: &str) -> Result<RawLink, E> {
+                Ok(RawLink {
+                    name: None,
+                    url: url.to_owned(),
+                    icon: None,
+                    color: None,
+                })
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<RawLink, A::Error> {
+                RawLink::deserialize(MapAccessDeserializer::new(map))
+            }
+        }
+
+        deserializer.deserialize_any(LinkVisitor).map(Self)
+    }
+}
+
+fn deserialize_links<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<IndexMap<String, RawLink>, D::Error> {
+    let links = IndexMap::<String, LinkOrUrl>::deserialize(deserializer)?;
+    Ok(links.into_iter().map(|(id, link)| (id, link.0)).collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,7 +133,6 @@ struct SectionTranslation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomepageConfig {
     pub summary: Option<String>,
-    pub gallery: bool,
     pub sections: Vec<HomepageSection>,
     pub links: Vec<HomepageLink>,
     pub featured: Vec<String>,
@@ -107,8 +142,7 @@ impl Default for HomepageConfig {
     fn default() -> Self {
         Self {
             summary: None,
-            gallery: true,
-            sections: ordered_sections(IndexMap::new(), &[]),
+            sections: ordered_sections(IndexMap::new(), None),
             links: Vec::new(),
             featured: Vec::new(),
         }
@@ -129,11 +163,11 @@ fn single_line(value: Option<String>) -> Option<String> {
 
 pub fn parse_homepage(text: &str) -> Result<HomepageConfig, HomepageError> {
     let raw: RawHomepage = parse_toml(text)?;
-    let layout = raw.layout.unwrap_or_default();
+    let layout = raw.layout.as_deref();
 
     let mut errors = Vec::new();
     check_sections(&raw.sections, &mut errors);
-    check_layout(&layout, &raw.sections, &mut errors);
+    check_layout(layout.unwrap_or_default(), &raw.sections, &mut errors);
     check_featured(&raw.featured, &mut errors);
     check_links(&raw.links, &mut errors);
     if !errors.is_empty() {
@@ -142,8 +176,7 @@ pub fn parse_homepage(text: &str) -> Result<HomepageConfig, HomepageError> {
 
     Ok(HomepageConfig {
         summary: single_line(raw.summary),
-        gallery: raw.gallery.unwrap_or(true),
-        sections: ordered_sections(raw.sections, &layout),
+        sections: ordered_sections(raw.sections, layout),
         links: raw
             .links
             .into_iter()
@@ -189,7 +222,7 @@ fn check_sections(sections: &IndexMap<String, RawSection>, errors: &mut Vec<Stri
     for (id, section) in sections {
         match id.as_str() {
             DESCRIPTION => {}
-            NAVIGATION | LINKS => {
+            GALLERY | NAVIGATION | LINKS => {
                 errors.push(format!(
                     "sections.{id}: this section is built in and can't be customized"
                 ));
@@ -218,7 +251,7 @@ fn check_layout(
             errors.push(format!("layout: '{id}' is listed more than once"));
         } else if id == LICENSES {
             errors.push("layout: licenses are always shown last and can't be moved".to_owned());
-        } else if !matches!(id.as_str(), DESCRIPTION | NAVIGATION | LINKS)
+        } else if !matches!(id.as_str(), DESCRIPTION | GALLERY | NAVIGATION | LINKS)
             && !sections.contains_key(id)
         {
             errors.push(format!("layout: section '{id}' doesn't exist"));
@@ -295,6 +328,7 @@ fn check_links(links: &IndexMap<String, RawLink>, errors: &mut Vec<String>) {
 fn section_type(id: &str) -> HomepageSectionType {
     match id {
         DESCRIPTION => HomepageSectionType::Description,
+        GALLERY => HomepageSectionType::Gallery,
         NAVIGATION => HomepageSectionType::Navigation,
         LINKS => HomepageSectionType::Links,
         _ => HomepageSectionType::Custom,
@@ -303,10 +337,12 @@ fn section_type(id: &str) -> HomepageSectionType {
 
 fn ordered_sections(
     mut sections: IndexMap<String, RawSection>,
-    layout: &[String],
+    layout: Option<&[String]>,
 ) -> Vec<HomepageSection> {
-    let mut order: Vec<String> = layout.to_vec();
+    let mut order = layout.unwrap_or_default().to_vec();
+    let gallery = layout.is_none().then_some(GALLERY);
     let default_order = std::iter::once(DESCRIPTION)
+        .chain(gallery)
         .chain(
             sections
                 .keys()
@@ -380,11 +416,7 @@ impl HomepageConfig {
         links.into_iter().collect()
     }
 
-    pub fn build(
-        self,
-        links: &HashMap<String, ResolvedLink>,
-        content: &[ContentFileTreeEntry],
-    ) -> Homepage {
+    pub fn build(self, links: &HashMap<String, ResolvedLink>) -> Homepage {
         let resolved_links = self
             .body_links()
             .into_iter()
@@ -392,7 +424,6 @@ impl HomepageConfig {
             .collect();
         Homepage {
             summary: self.summary,
-            gallery: self.gallery,
             sections: self.sections,
             links: self.links,
             featured: self
@@ -400,7 +431,6 @@ impl HomepageConfig {
                 .iter()
                 .filter_map(|link| links.get(link).cloned())
                 .collect(),
-            content: content_preview(content),
             resolved_links,
         }
     }
@@ -439,45 +469,4 @@ pub fn read_homepage(
     }
 
     (config, issues)
-}
-
-fn page_count(entry: &ContentFileTreeEntry) -> u32 {
-    match entry.r#type {
-        FileType::File => 1,
-        FileType::Dir => entry.children.iter().map(page_count).sum(),
-    }
-}
-
-fn first_icon(entry: &ContentFileTreeEntry) -> Option<&str> {
-    match entry.r#type {
-        FileType::File => entry.icon.as_deref(),
-        FileType::Dir => entry.children.iter().find_map(first_icon),
-    }
-}
-
-pub fn content_preview(tree: &[ContentFileTreeEntry]) -> Vec<HomepageContentEntry> {
-    let entries: Vec<_> = tree
-        .iter()
-        .map(|entry| (entry, page_count(entry)))
-        .filter(|(_, count)| *count > 0)
-        .collect();
-    let shown = if entries.iter().any(|(e, _)| e.r#type == FileType::Dir) {
-        FileType::Dir
-    } else {
-        FileType::File
-    };
-
-    entries
-        .into_iter()
-        .filter(|(entry, _)| entry.r#type == shown)
-        .take(MAX_CONTENT_ENTRIES)
-        .map(|(entry, page_count)| HomepageContentEntry {
-            name: entry.name.clone(),
-            path: entry.path.clone(),
-            r#type: entry.r#type,
-            r#ref: entry.r#ref.clone(),
-            icon: first_icon(entry).map(str::to_owned),
-            page_count,
-        })
-        .collect()
 }
